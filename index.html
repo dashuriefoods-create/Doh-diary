@@ -238,7 +238,7 @@ function load(){
   catch(e){memOnly=true;}
 }
 var PUSH_ON=false,syncT;
-function queueSync(){clearTimeout(syncT);syncT=setTimeout(()=>pushSync().catch(()=>{PUSH_ON=false;}),1500);}
+function queueSync(){clearTimeout(syncT);syncT=setTimeout(()=>pushSync(false,true).catch(()=>{PUSH_ON=false;}),1500);}
 function save(){queueSync();
   try{localStorage.setItem(KEY,JSON.stringify(D));}
   catch(e){if(!memOnly){memOnly=true;banner('Storage is full or blocked — export a backup in Settings.');}}
@@ -1008,20 +1008,25 @@ function pushItems(){
   D.todos.forEach(t=>{if(t.done||!t.due||!taskRel(t))return;out.push({k:'trem'+t.id+'|'+t.due,at:taskDueAt(t)-Number(t.remind)*6e4,title:'✅ '+t.text,body:'Due '+t.due+(t.time?' at '+t.time:'')});});
   return out.filter(i=>i.at>now).sort((a,b)=>a.at-b.at).slice(0,200);
 }
-async function pushSync(test,create){
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)||Notification.permission!=='granted')return false;
+const b64u=k=>{const raw=atob(k.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,x=>x.charCodeAt(0));};
+const sameKey=(a,b)=>{if(!a)return true;a=new Uint8Array(a);if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
+async function pushSync(test,create,force){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)||Notification.permission!=='granted')return false;
   const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
-  if(!sub){if(!create)return false;const r=await fetch('/.netlify/functions/push');if(!r.ok)throw 0;const {key}=await r.json();
-    const raw=atob(key.replace(/-/g,'+').replace(/_/g,'/'));
-    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,x=>x.charCodeAt(0))});}
+  const kr=await fetch('/.netlify/functions/push',{cache:'no-store'});if(!kr.ok)throw new Error('Server HTTP '+kr.status);
+  const {key}=await kr.json(),want=b64u(key);
+  /* stale / wrong-key subscription = silent push failure, so replace it */
+  if(sub&&(force||!sameKey(sub.options&&sub.options.applicationServerKey,want))){try{await sub.unsubscribe();}catch(e){}sub=null;}
+  if(!sub){if(!create&&!force)return false;sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:want});}
   const r=await fetch('/.netlify/functions/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub,items:pushItems(),test:!!test})});
-  if(!r.ok)throw 0;PUSH_ON=true;return true;
+  if(!r.ok){let m='';try{m=(await r.json()).error||'';}catch(e){}throw new Error(m||('Server HTTP '+r.status));}
+  PUSH_ON=true;return true;
 }
-const pushCard=()=>`<div class="sec">Background notifications</div><div class="card"><p>Get reminders when the app is closed. Reminder titles, times and places are stored on your server.</p><button class="btn" data-a="push-on">Turn on and send a test</button></div>`;
+const pushCard=()=>`<div class="sec">Background notifications</div><div class="card"><p>Get reminders when the app is closed. Reminder titles, times and places are stored on your server.</p><button class="btn" data-a="push-on">Turn on / repair and send a test</button></div>`;
 Object.assign(A,{
  async 'push-on'(){if(!('Notification' in window)||!('PushManager' in window))return banner('This browser does not support push');
   if(await Notification.requestPermission()!=='granted')return banner('Allow notifications in your browser settings');
-  try{await pushSync(true,true);banner('Test sent. Close the app to check reminders.',5000);}catch(e){banner('Server not ready. Check the Netlify setup.',6000);}},
+  try{await pushSync(true,true,true);banner('Test sent. Close the app to check reminders.',5000);}catch(e){banner('Notifications problem: '+(e&&e.message||'server not ready'),8000);}},
  nav(){document.body.classList.add('nav');},'nav-x'(){document.body.classList.remove('nav');},
  big(){localStorage.setItem('md-big',localStorage.getItem('md-big')==='1'?'0':'1');render();},
  dial(){document.body.classList.toggle('dl');},
@@ -1057,7 +1062,7 @@ document.addEventListener('change',e=>{
   else if(e.target.id==='e-date'||e.target.id==='e-time'){stashDraft();}
   else if(e.target.id==='f-lfrom'||e.target.id==='f-lto'){const a=gv('f-lfrom'),t=document.getElementById('f-lto');if(e.target.id==='f-lfrom'&&t&&(!t.value||t.value<a))t.value=a;const dd=document.getElementById('f-ldays');if(dd)dd.value=lvDays(a,gv('f-lto')||a);}
 });
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkReminders();if(view.s==='dash')render();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkReminders();queueSync();if(view.s==='dash')render();}});
 
 /* ============ boot ============ */
 load();
@@ -1067,7 +1072,7 @@ render();
 checkReminders();
 setInterval(checkReminders,20000);
 queueSync();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('sw.js').catch(()=>{});navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='resync')queueSync();});}
 window.__D=()=>D; window.__set=o=>{D=Object.assign(D,o);save();render();};
 })();
 </script>
