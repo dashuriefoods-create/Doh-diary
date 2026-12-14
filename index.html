@@ -801,10 +801,9 @@ const gv=id=>{const e=document.getElementById(id);return e?e.value:'';};
 async function hashPin(p){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mydiary:'+p));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}catch(e){let h=5381;for(const c of 'mydiary:'+p)h=((h<<5)+h+c.charCodeAt(0))|0;return 'f'+h;}}
 
 /* ============ notifications ============ */
-async function notify(title,body){
+async function notify(title,body,tag){
   banner('🔔 '+title+(body?' — '+body:''),8000);
-  if(PUSH_ON)return;
-  try{if('Notification' in window&&Notification.permission==='granted'){const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg&&reg.showNotification)reg.showNotification(title,{body,icon:'icon-192.png',badge:'icon-192.png'});else new Notification(title,{body,icon:'icon-192.png'});}}catch(e){}
+  try{if('Notification' in window&&Notification.permission==='granted'){const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg&&reg.showNotification)reg.showNotification(title,{body,tag:tag||undefined,icon:'icon-192.png',badge:'icon-192.png'});else new Notification(title,{body,icon:'icon-192.png'});}}catch(e){}
 }
 function fired(){try{return JSON.parse(localStorage.getItem('mydiary_fired')||'{}');}catch(e){return {};}}
 function markFired(k){const f=fired(),cut=Date.now()-3*864e5;Object.keys(f).forEach(x=>{if(f[x]<cut)delete f[x];});f[k]=Date.now();try{localStorage.setItem('mydiary_fired',JSON.stringify(f));}catch(e){}}
@@ -816,18 +815,18 @@ function checkReminders(){
       if(a.remind===''||a.remind==null||!a.time)return;
       const at=parse(ds);const [h,m]=a.time.split(':').map(Number);at.setHours(h,m,0,0);
       const fireAt=at.getTime()-Number(a.remind)*60000, k=a.id+'|'+ds;
-      if(now>=fireAt&&now<at.getTime()+10*60000&&!f[k]){markFired(k);notify((TYPES[a.type]||TYPES.appt)[0]+' '+a.title,'Today at '+a.time+(a.place?' · '+a.place:''));}
+      if(now>=fireAt&&now<at.getTime()+10*60000&&!f[k]){markFired(k);notify((TYPES[a.type]||TYPES.appt)[0]+' '+a.title,'Today at '+a.time+(a.place?' · '+a.place:''),k);}
     });
   });
   D.todos.forEach(t=>{
     if(t.done||!t.due||!taskRel(t))return;
     const due=taskDueAt(t),fireAt=due-Number(t.remind)*6e4,k='trem'+t.id+'|'+t.due;
-    if(now>=fireAt&&now<due+36e5&&!f[k]){markFired(k);notify('✅ '+t.text,'Due '+(t.due===td?'today':t.due===addDays(td,1)?'tomorrow':fmtShort(t.due))+(t.time?' at '+t.time:''));}
+    if(now>=fireAt&&now<due+36e5&&!f[k]){markFired(k);notify('✅ '+t.text,'Due '+(t.due===td?'today':t.due===addDays(td,1)?'tomorrow':fmtShort(t.due))+(t.time?' at '+t.time:''),k);}
   });
   D.lists.forEach(l=>{
     if(!listRemOn(l,td))return;
     const at=listRemAt(l,td),k='list'+l.id+'|'+td;
-    if(now>=at&&now<at+6*36e5&&!f[k]){markFired(k);const b=listRemBody(l);if(b)notify((l.ico||'📋')+' '+l.name,b);}
+    if(now>=at&&now<at+6*36e5&&!f[k]){markFired(k);const b=listRemBody(l);if(b)notify((l.ico||'📋')+' '+l.name,b,k);}
   });
   autoCheck(f);
   const s=S();
@@ -992,7 +991,7 @@ function autoItems(ds){
 }
 const autoAt=ds=>{const d=parse(ds);d.setHours(8,0,0,0);return d.getTime();};
 function autoCheck(f){
-  const td=today();if(Date.now()>=autoAt(td))autoItems(td).forEach(i=>{if(!f[i.k]){markFired(i.k);notify(i.title,i.body);}});
+  const td=today();if(Date.now()>=autoAt(td))autoItems(td).forEach(i=>{if(!f[i.k]){markFired(i.k);notify(i.title,i.body,i.k);}});
   const m=td.slice(0,7),r=D.budget>0?monthSums(m).exp/D.budget:0,lv=r>1?'over':r>=.8?'near':'';
   if(lv&&localStorage.getItem('md-bud')!==m+lv){localStorage.setItem('md-bud',m+lv);notify('Budget',lv==='over'?'You have overspent this month':'You have used 80% or more of your budget');}
 }
