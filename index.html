@@ -321,7 +321,7 @@ function apptRow(a,ds){
 }
 function taskRow(t,showDue){
   const od=t.due&&!t.done&&t.due<today();
-  return `<div class="row ${t.done?'done':''}"><button class="chk ${t.done?'on':''}" data-a="task-tog" data-id="${t.id}" aria-label="Done">${t.done?'✓':''}</button><span class="pri p-${t.pri||'m'}"></span><button class="mn" data-a="task-edit" data-id="${t.id}" style="background:none;border:0;text-align:left;padding:0"><b>${esc(t.text)}</b><small class="${od?'bad':''}">${t.project?esc(t.project)+' · ':''}${t.due?(od?'Overdue · ':'')+fmtShort(t.due):'No due date'}</small></button></div>`;
+  return `<div class="row ${t.done?'done':''}"><button class="chk ${t.done?'on':''}" data-a="task-tog" data-id="${t.id}" aria-label="Done">${t.done?'✓':''}</button><span class="pri p-${t.pri||'m'}"></span><button class="mn" data-a="task-edit" data-id="${t.id}" style="background:none;border:0;text-align:left;padding:0"><b>${esc(t.text)}</b><small class="${od?'bad':''}">${t.repeat?'🔁 ':''}${taskRel(t)?'🔔 ':''}${t.project?esc(t.project)+' · ':''}${t.due?(od?'Overdue · ':'')+fmtShort(t.due)+(t.time?' · '+t.time:''):'No due date'}</small></button></div>`;
 }
 function entryCard(e){
   const d=parse(e.date), gr=(e.grat||[]).filter(Boolean);
@@ -484,12 +484,33 @@ function renderTodo(){
   <div class="card">${l.length?l.map(t=>taskRow(t)).join(''):empty('✅',f==='done'?'Nothing completed yet':'All clear','')}</div>
   ${f==='done'&&l.length?'<button class="btn dng" data-a="todo-clear">Clear completed</button>':''}`;
 }
+/* task repeat + reminders: t.time, t.repeat, t.repeatFrom (due|done), t.rday, t.remind ('' default 8:00 | off | minutes before) */
+const TREP=[['','Never'],['daily','Every day'],['weekdays','Weekdays (Mon–Fri)'],['weekly','Every week'],['monthly','Every month'],['yearly','Every year']];
+const TREM=[['','Default (8:00 on the day)'],['off','No reminder'],['0','At the time'],['30','30 min before'],['60','1 hour before'],['1440','1 day before']];
+const taskRel=t=>t.remind!==''&&t.remind!=null&&t.remind!=='off';
+function taskDueAt(t){const d=parse(t.due),[h,m]=(t.time||'06:00').split(':').map(Number);d.setHours(h,m,0,0);return d.getTime();}
+function nextDue(t){
+  const td=today(),step=d=>{
+    if(t.repeat==='daily')return addDays(d,1);
+    if(t.repeat==='weekly')return addDays(d,7);
+    if(t.repeat==='weekdays'){let x=addDays(d,1);while([0,6].includes(parse(x).getDay()))x=addDays(x,1);return x;}
+    const p=parse(d),g=new Date(p.getFullYear(),p.getMonth()+(t.repeat==='yearly'?12:1),1),last=new Date(g.getFullYear(),g.getMonth()+1,0).getDate();
+    g.setDate(Math.min(Number(t.rday)||p.getDate(),last));return ymd(g);
+  };
+  if(t.repeatFrom==='done')return step(td);
+  let n=step(t.due||td),i=0;while(n<=td&&i++<400)n=step(n);return n;
+}
 function taskForm(t){
-  const n=!t;t=t||{text:'',pri:'m',due:view.newDue||'',project:''};
+  const n=!t;t=t||{text:'',pri:'m',due:view.newDue||'',project:'',time:'',repeat:'',repeatFrom:'due',remind:''};
   return `<h2>${n?'New':'Edit'} task</h2>
   <label>Task</label><input id="f-text" value="${esc(t.text)}" placeholder="What needs doing?">
   <label>Priority</label><div class="seg" id="f-pri">${Object.entries(PRI).map(([k,v])=>`<button type="button" class="${t.pri===k?'on':''}" data-a="pri-pick" data-k="${k}">${v[0]}</button>`).join('')}</div>
-  <div class="two"><div><label>Due date</label><input type="date" id="f-due" value="${t.due||''}"></div><div><label>Project</label><input id="f-proj" placeholder="Optional" value="${esc(t.project||'')}"></div></div>
+  <div class="two"><div><label>Due date</label><input type="date" id="f-due" value="${t.due||''}"></div><div><label>Time</label><input type="time" id="f-ttime" value="${t.time||''}"></div></div>
+  <div class="two"><div><label>Repeat</label><select id="f-trep">${TREP.map(([k,l])=>`<option value="${k}" ${(t.repeat||'')===k?'selected':''}>${l}</option>`).join('')}</select></div>
+  <div><label>Repeat from</label><select id="f-tfrom"><option value="due" ${t.repeatFrom!=='done'?'selected':''}>Due date</option><option value="done" ${t.repeatFrom==='done'?'selected':''}>When I tick it</option></select></div></div>
+  <label>Remind me</label><select id="f-trem">${TREM.map(([k,l])=>`<option value="${k}" ${String(t.remind==null?'':t.remind)===k?'selected':''}>${l}</option>`).join('')}</select>
+  <div class="small" style="margin:6px 0 10px">Timed reminders use the task’s time, or 6:00 if none is set. A repeating task moves to its next date when you tick it.</div>
+  <label>Project</label><input id="f-proj" placeholder="Optional" value="${esc(t.project||'')}">
   <div class="btns"><button class="btn sec2" data-a="sh-close">Cancel</button><button class="btn" data-a="task-save" data-id="${t.id||''}">Save</button></div>
   ${!n?`<div class="btns"><button class="btn dng" data-a="task-del" data-id="${t.id}">Delete</button></div>`:''}`;
 }
@@ -552,6 +573,7 @@ function renderInc(){
   <div class="chips" style="margin-top:10px">${[['all','All'],['pos','Positive'],['neg','Negative']].map(([k,t])=>`<button class="chip ${f===k?'on':''}" data-a="inc-f" data-k="${k}">${t}</button>`).join('')}</div>
   ${l.length?`<div class="card">${l.map(row).join('')}</div>`:`<div class="card">${empty('🌗','No incidents recorded','Log the good and the bad so you can learn from both.')}<button class="btn" data-a="inc-new">+ Add incident</button></div>`}`;
 }
+const LESSON={pos:['What made it work / how I can repeat it','e.g. What helped, who contributed, what to keep doing'],neg:['What I learned / what I will do differently next time','e.g. What went wrong and how to avoid it']};
 function incForm(x){
   const n=!x;x=x||{type:'pos',title:'',date:today(),level:'Minor',what:'',lesson:''};
   return `<h2>${n?'New':'Edit'} incident</h2>
@@ -559,7 +581,7 @@ function incForm(x){
   <label>Title</label><input id="f-title" value="${esc(x.title)}" placeholder="What happened, in a few words" maxlength="80">
   <div class="two"><div><label>Date</label><input type="date" id="f-date" value="${x.date}"></div><div><label>Impact</label><select id="f-level">${lvOpts(x.type,x.level)}</select></div></div>
   <label>What happened</label><textarea id="f-what" style="min-height:80px">${esc(x.what)}</textarea>
-  <label>What I learned / will do next time</label><textarea id="f-lesson" style="min-height:70px">${esc(x.lesson)}</textarea>
+  <label id="f-lessonl">${LESSON[x.type==='neg'?'neg':'pos'][0]}</label><textarea id="f-lesson" placeholder="${LESSON[x.type==='neg'?'neg':'pos'][1]}" style="min-height:70px">${esc(x.lesson)}</textarea>
   <div class="btns"><button class="btn sec2" data-a="sh-close">Cancel</button><button class="btn" data-a="inc-save" data-id="${x.id||''}">Save</button></div>
   ${!n?`<div class="btns"><button class="btn dng" data-a="inc-del" data-id="${x.id}">Delete</button></div>`:''}`;
 }
@@ -720,7 +742,7 @@ function listForm(l){
   const n=!l;l=l||{name:'',ico:'🛒'};
   return `<h2>${n?'New':'Edit'} list</h2><div class="two" style="grid-template-columns:80px 1fr"><div><label>Icon</label><input id="f-ico" maxlength="2" value="${esc(l.ico)}" style="text-align:center;font-size:22px"></div><div><label>Name</label><input id="f-name" value="${esc(l.name)}" placeholder="e.g. Groceries"></div></div>
   <div class="two"><div><label>Remind me</label><select id="f-lrep">${REMR.map(([k,t])=>`<option value="${k}" ${(l.remRepeat||'')===k?'selected':''}>${t}</option>`).join('')}</select></div>
-  <div><label>Time</label><input type="time" id="f-ltime" value="${l.remTime||'09:00'}"></div></div>
+  <div><label>Time</label><input type="time" id="f-ltime" value="${l.remTime||'06:00'}"></div></div>
   <label>Starting on</label><input type="date" id="f-ldate" value="${l.remDate||today()}">
   <div class="small" style="margin-top:6px">Only reminds you while items are still unticked.</div>
   <div class="btns"><button class="btn sec2" data-a="sh-close">Cancel</button><button class="btn" data-a="list-save" data-id="${l.id||''}">Save</button></div>${!n?`<div class="btns"><button class="btn dng" data-a="list-del" data-id="${l.id}">Delete list</button></div>`:''}`;
@@ -797,6 +819,11 @@ function checkReminders(){
       if(now>=fireAt&&now<at.getTime()+10*60000&&!f[k]){markFired(k);notify((TYPES[a.type]||TYPES.appt)[0]+' '+a.title,'Today at '+a.time+(a.place?' · '+a.place:''));}
     });
   });
+  D.todos.forEach(t=>{
+    if(t.done||!t.due||!taskRel(t))return;
+    const due=taskDueAt(t),fireAt=due-Number(t.remind)*6e4,k='trem'+t.id+'|'+t.due;
+    if(now>=fireAt&&now<due+36e5&&!f[k]){markFired(k);notify('✅ '+t.text,'Due '+(t.due===td?'today':t.due===addDays(td,1)?'tomorrow':fmtShort(t.due))+(t.time?' at '+t.time:''));}
+  });
   D.lists.forEach(l=>{
     if(!listRemOn(l,td))return;
     const at=listRemAt(l,td),k='list'+l.id+'|'+td;
@@ -855,12 +882,19 @@ const A={
  'task-save'(el){
   const text=gv('f-text').trim();if(!text){banner('What needs doing?');return;}
   const p=document.querySelector('#f-pri .on'),pri=p?p.dataset.k:'m';
-  const o={text,pri,due:gv('f-due'),project:gv('f-proj').trim()};
-  if(el.dataset.id){Object.assign(D.todos.find(x=>x.id===el.dataset.id),o);}else{o.id=uid();o.done=false;o.created=Date.now();D.todos.push(o);}
+  const o={text,pri,due:gv('f-due'),project:gv('f-proj').trim(),time:gv('f-ttime'),repeat:gv('f-trep'),repeatFrom:gv('f-tfrom')||'due',remind:gv('f-trem')};
+  if(o.repeat&&!o.due)o.due=today();
+  if(taskRel(o)&&!o.due){banner('Set a due date for a timed reminder');return;}
+  const old=el.dataset.id?D.todos.find(x=>x.id===el.dataset.id):null;
+  o.rday=(o.repeat==='monthly'||o.repeat==='yearly')?(old&&old.rday&&old.due===o.due?old.rday:parse(o.due).getDate()):'';
+  if((o.repeat||taskRel(o))&&'Notification' in window&&Notification.permission==='default'&&o.remind!=='off')A['notif-ask']();
+  if(el.dataset.id){Object.assign(old,o);}else{o.id=uid();o.done=false;o.created=Date.now();D.todos.push(o);}
   save();closeSheet();render();
  },
  'task-del'(el){D.todos=D.todos.filter(x=>x.id!==el.dataset.id);save();closeSheet();render();},
- 'task-tog'(el){const t=D.todos.find(x=>x.id===el.dataset.id);if(!t)return;t.done=!t.done;t.doneAt=t.done?Date.now():0;save();render();},
+ 'task-tog'(el){const t=D.todos.find(x=>x.id===el.dataset.id);if(!t)return;
+  if(t.repeat&&!t.done){const nd=nextDue(t);D.todos.push(Object.assign({},t,{id:uid(),done:true,doneAt:Date.now(),repeat:'',remind:'off'}));t.due=nd;t.doneAt=0;save();render();banner('Done ✓ Next: '+fmtShort(nd),3500);return;}
+  t.done=!t.done;t.doneAt=t.done?Date.now():0;save();render();},
  'task-quick'(){const i=$('#tq'),v=i.value.trim();if(!v)return;D.todos.push({id:uid(),text:v,pri:'m',due:'',project:'',done:false,created:Date.now()});save();render();const n=$('#tq');if(n)n.focus();},
  'todo-f'(el){view.f=el.dataset.k;render();},
  'todo-clear'(){if(!confirm('Remove all completed tasks?'))return;D.todos=D.todos.filter(t=>!t.done);save();render();},
@@ -904,7 +938,7 @@ const A={
  'inc-new'(){openSheet(incForm(null));},
  'inc-edit'(el){const x=D.inc.find(i=>i.id===el.dataset.id);if(x)openSheet(incForm(x));},
  'inc-f'(el){view.f=el.dataset.k;render();},
- 'inc-type'(el){el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));const q=document.getElementById('f-level');q.innerHTML=lvOpts(el.dataset.k,q.value);},
+ 'inc-type'(el){el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));const q=document.getElementById('f-level');q.innerHTML=lvOpts(el.dataset.k,q.value);const L=LESSON[el.dataset.k],lb=document.getElementById('f-lessonl'),ta=document.getElementById('f-lesson');if(lb&&L){lb.textContent=L[0];ta.placeholder=L[1];}},
  'inc-save'(el){const title=gv('f-title').trim();if(!title){banner('Give it a title');return;}
   const on=document.querySelector('#f-itype .on'),o={type:on?on.dataset.k:'pos',title,date:gv('f-date')||today(),level:gv('f-level'),what:gv('f-what').trim(),lesson:gv('f-lesson').trim()};
   if(el.dataset.id)Object.assign(D.inc.find(x=>x.id===el.dataset.id),o);else{o.id=uid();o.ts=Date.now();D.inc.push(o);}
@@ -927,7 +961,7 @@ const A={
  /* lists */
  'list-new'(){openSheet(listForm(null));},
  'list-edit'(el){const l=D.lists.find(x=>x.id===el.dataset.id);if(l)openSheet(listForm(l));},
- 'list-save'(el){const name=gv('f-name').trim();if(!name){banner('Name the list');return;}const o={name,ico:gv('f-ico').trim()||'📋',remRepeat:gv('f-lrep'),remDate:gv('f-ldate')||today(),remTime:gv('f-ltime')||'09:00'};
+ 'list-save'(el){const name=gv('f-name').trim();if(!name){banner('Name the list');return;}const o={name,ico:gv('f-ico').trim()||'📋',remRepeat:gv('f-lrep'),remDate:gv('f-ldate')||today(),remTime:gv('f-ltime')||'06:00'};
   if(o.remRepeat&&'Notification' in window&&Notification.permission==='default')A['notif-ask']();
   if(el.dataset.id)Object.assign(D.lists.find(x=>x.id===el.dataset.id),o);else{o.id=uid();o.items=[];D.lists.push(o);view={s:'list',id:o.id};}
   save();closeSheet();render();},
@@ -949,8 +983,8 @@ const A={
 };
 function autoItems(ds){
   const o=[],add=(k,title,body)=>o.push({k:k+'|'+ds,title,body});
-  D.todos.filter(t=>!t.done&&t.due===ds).forEach(t=>add('task'+t.id,'Task due today',t.title));
-  D.todos.filter(t=>!t.done&&t.due===addDays(ds,1)).forEach(t=>add('tmr'+t.id,'Task due tomorrow',t.title));
+  D.todos.filter(t=>!t.done&&!t.remind&&t.due===ds).forEach(t=>add('task'+t.id,'Task due today',t.text));
+  D.todos.filter(t=>!t.done&&!t.remind&&t.due===addDays(ds,1)).forEach(t=>add('tmr'+t.id,'Task due tomorrow',t.text));
   apptsOn(ds).filter(a=>!a.time).forEach(a=>add('day'+a.id,'Today',a.title));
   D.leave.filter(r=>r.status!=='declined'&&r.from===addDays(ds,1)).forEach(r=>add('leave'+r.id,'Leave starts tomorrow',r.from+' to '+r.to));
   D.goals.filter(g=>!g.done&&goalPct(g)<100&&g.target).forEach(g=>[[7,'in 7 days'],[1,'tomorrow'],[0,'today']].forEach(([n,w])=>{if(g.target===addDays(ds,n))add('goal'+g.id+n,'Goal due '+w,g.title);}));
@@ -972,6 +1006,7 @@ function pushItems(){
     if(c.remOn&&c.remTime){const d=parse(ds),[h,m]=c.remTime.split(':').map(Number);d.setHours(h,m,0,0);
       const x=apptsOn(ds).length,y=tasksDue(ds).length;out.push({k:'daily|'+ds,at:d.getTime(),title:'Your day',body:x+' appointment(s), '+y+' task(s) due'});}
   }
+  D.todos.forEach(t=>{if(t.done||!t.due||!taskRel(t))return;out.push({k:'trem'+t.id+'|'+t.due,at:taskDueAt(t)-Number(t.remind)*6e4,title:'✅ '+t.text,body:'Due '+t.due+(t.time?' at '+t.time:'')});});
   return out.filter(i=>i.at>now).sort((a,b)=>a.at-b.at).slice(0,200);
 }
 async function pushSync(test,create){
@@ -998,7 +1033,7 @@ Object.assign(A,{
 });
 document.addEventListener('click',e=>{if(!e.target.closest('#fab'))document.body.classList.remove('dl');},true);
 document.addEventListener('input',e=>{if(e.target.id!=='gq')return;const q=e.target.value.toLowerCase().trim(),has=o=>JSON.stringify(o).toLowerCase().includes(q);
- $('#gr').innerHTML=q?[['money','Transaction',D.tx,t=>t.note||t.cat],['todo','Task',D.todos,t=>t.title],['diary','Diary',D.entries,t=>t.title||t.date]].flatMap(([k,l,a,f])=>a.filter(has).slice(0,8).map(o=>`<button class="row" data-a="hit" data-s="${k}"><span class="mn"><b>${esc(f(o))}</b><small>${l}</small></span></button>`)).join('')||'<p>No matches.</p>':'';});
+ $('#gr').innerHTML=q?[['money','Transaction',D.tx,t=>t.note||t.cat],['todo','Task',D.todos,t=>t.text],['diary','Diary',D.entries,t=>t.title||t.date]].flatMap(([k,l,a,f])=>a.filter(has).slice(0,8).map(o=>`<button class="row" data-a="hit" data-s="${k}"><span class="mn"><b>${esc(f(o))}</b><small>${l}</small></span></button>`)).join('')||'<p>No matches.</p>':'';});
 A.hit=el=>{closeSheet();go(el.dataset.s);};
 addEventListener('scroll',()=>$('#bar').classList.toggle('s',scrollY>50),{passive:true});
 document.addEventListener('click',e=>{
