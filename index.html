@@ -255,7 +255,7 @@ const CATS=['Food','Transport','Bills','Airtime & data','Health','Education','Fu
 
 const sv=d=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const IC={dash:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',money:'M3 6h18v12H3zM12 9a3 3 0 100 6 3 3 0 000-6',diary:'M6 3h13v18H6a2 2 0 01-2-2V5a2 2 0 012-2M9 8h6',plan:'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',todo:'M4 4h16v16H4zM8 12l3 3 5-6',goals:'M12 3a9 9 0 100 18 9 9 0 000-18M12 8a4 4 0 100 8 4 4 0 000-8',leave:'M12 3v18M3 12a9 9 0 0118 0zM8 21h8',inc:'M12 3L2 20h20zM12 10v4M12 17h.01',lists:'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',reports:'M5 20v-8M12 20V4M19 20v-11',settings:'M4 7h16M4 17h16M9 4v6M15 14v6'};
-const NAV=['dash','money','diary','plan','todo','goals','leave','inc','lists','reports','settings'];
+const NAV=['dash','plan','leave','inc','todo','diary','goals','money','lists','reports','settings'];
 const label=k=>k==='reports'?'Reports':(SECTIONS.find(x=>x[0]===k)||[,''])[1];
 const tone=r=>r>1?'var(--danger)':r>=.8?'var(--warn)':'var(--ok)';
 const catIcon=n=>[[/air|data/i,'📶'],[/food|groc/i,'🍔'],[/trans|fuel|taxi/i,'🚕'],[/util|bill|elec/i,'💡'],[/health|medic/i,'🏥'],[/educ|school/i,'🎓'],[/sav/i,'🏦'],[/fun/i,'🎉']].find(x=>x[0].test(n))?.[1]||'🏷️';
@@ -686,20 +686,43 @@ function txForm(t){
 /* ============ LISTS ============ */
 function renderLists(){
   if(!D.lists.length)return `${pgHead('Lists','Shopping lists and checklists')}<div class="card">${empty('📋','No lists yet','Create a shopping list or a checklist.')}<button class="btn" data-a="list-new">+ New list</button></div>`;
-  return `${pgHead('Lists','Shopping lists and checklists')}${D.lists.map(l=>{const d=l.items.filter(i=>i.done).length,n=l.items.length;return `<button class="tile" style="margin-bottom:10px;min-height:0" data-a="list-open" data-id="${l.id}"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px;margin:0">${l.ico||'📋'} ${esc(l.name)}</b><span style="font-size:13px">${d}/${n}</span></div><div class="bar"><i style="width:${n?Math.round(100*d/n):0}%"></i></div></button>`;}).join('')}<button class="btn sec2" data-a="list-new">+ New list</button>`;
+  return `${pgHead('Lists','Shopping lists and checklists')}${D.lists.map(l=>{const d=l.items.filter(i=>i.done).length,n=l.items.length;return `<button class="tile" style="margin-bottom:10px;min-height:0" data-a="list-open" data-id="${l.id}"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px;margin:0">${l.ico||'📋'} ${esc(l.name)}${l.remRepeat?' 🔔':''}</b><span style="font-size:13px">${d}/${n}</span></div><div class="bar"><i style="width:${n?Math.round(100*d/n):0}%"></i></div></button>`;}).join('')}<button class="btn sec2" data-a="list-new">+ New list</button>`;
 }
 function renderList(){
   const l=D.lists.find(x=>x.id===view.id);if(!l){view={s:'lists'};return renderLists();}
   const open=l.items.filter(i=>!i.done),done=l.items.filter(i=>i.done);
   const it=i=>`<div class="row ${i.done?'done':''}"><button class="chk ${i.done?'on':''}" data-a="item-tog" data-id="${i.id}">${i.done?'✓':''}</button><span class="mn"><b>${esc(i.t)}</b></span><button class="star" data-a="item-del" data-id="${i.id}" aria-label="Remove" style="color:var(--faint)">✕</button></div>`;
-  return `<button class="back" data-a="go" data-s="lists">‹ Lists</button>${pgHead((l.ico||'📋')+' '+esc(l.name),open.length+' to do · '+done.length+' done')}
+  return `<button class="back" data-a="go" data-s="lists">‹ Lists</button>${pgHead((l.ico||'📋')+' '+esc(l.name),open.length+' to do · '+done.length+' done')}${l.remRepeat?`<button class="chip" data-a="list-edit" data-id="${l.id}" style="margin-bottom:10px">🔔 ${esc(listRemText(l))}</button>`:''}
   <div class="card"><div style="display:flex;gap:8px"><input id="iq" placeholder="Add an item…" maxlength="80"><button class="btn sm" data-a="item-add">Add</button></div></div>
   <div class="card">${l.items.length?open.map(it).join('')+done.map(it).join(''):empty('📝','Empty list','Add your first item above.')}</div>
-  <div class="btns">${done.length?'<button class="btn sec2" data-a="list-clear">Clear ticked</button>':''}<button class="btn sec2" data-a="list-edit" data-id="${l.id}">Rename / delete</button></div>`;
+  <div class="btns">${done.length?'<button class="btn sec2" data-a="list-clear">Clear ticked</button>':''}<button class="btn sec2" data-a="list-edit" data-id="${l.id}">Reminder / rename / delete</button></div>`;
+}
+/* list reminders: l.remRepeat ''|once|daily|weekly, l.remDate (first day), l.remTime */
+const REMR=[['','No reminder'],['once','Once'],['daily','Every day'],['weekly','Every week']];
+function listRemOn(l,ds){
+  if(!l.remRepeat||!l.remDate||!l.remTime||ds<l.remDate)return false;
+  if(l.remRepeat==='once')return ds===l.remDate;
+  if(l.remRepeat==='daily')return true;
+  return Math.round((parse(ds)-parse(l.remDate))/864e5)%7===0;
+}
+const listRemAt=(l,ds)=>{const d=parse(ds),[h,m]=l.remTime.split(':').map(Number);d.setHours(h,m,0,0);return d.getTime();};
+function listRemText(l){
+  if(!l.remRepeat||!l.remDate||!l.remTime)return '';
+  const dn=parse(l.remDate).toLocaleDateString('en-GB',{weekday:'long'}),dt=parse(l.remDate).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  return l.remRepeat==='once'?dt+' at '+l.remTime:l.remRepeat==='daily'?'Every day at '+l.remTime:'Every '+dn+' at '+l.remTime;
+}
+function listRemBody(l){
+  const o=l.items.filter(i=>!i.done);
+  if(!o.length)return '';
+  return o.length+' item'+(o.length===1?'':'s')+' left: '+o.slice(0,3).map(i=>i.t).join(', ')+(o.length>3?'…':'');
 }
 function listForm(l){
   const n=!l;l=l||{name:'',ico:'🛒'};
   return `<h2>${n?'New':'Edit'} list</h2><div class="two" style="grid-template-columns:80px 1fr"><div><label>Icon</label><input id="f-ico" maxlength="2" value="${esc(l.ico)}" style="text-align:center;font-size:22px"></div><div><label>Name</label><input id="f-name" value="${esc(l.name)}" placeholder="e.g. Groceries"></div></div>
+  <div class="two"><div><label>Remind me</label><select id="f-lrep">${REMR.map(([k,t])=>`<option value="${k}" ${(l.remRepeat||'')===k?'selected':''}>${t}</option>`).join('')}</select></div>
+  <div><label>Time</label><input type="time" id="f-ltime" value="${l.remTime||'09:00'}"></div></div>
+  <label>Starting on</label><input type="date" id="f-ldate" value="${l.remDate||today()}">
+  <div class="small" style="margin-top:6px">Only reminds you while items are still unticked.</div>
   <div class="btns"><button class="btn sec2" data-a="sh-close">Cancel</button><button class="btn" data-a="list-save" data-id="${l.id||''}">Save</button></div>${!n?`<div class="btns"><button class="btn dng" data-a="list-del" data-id="${l.id}">Delete list</button></div>`:''}`;
 }
 
@@ -774,6 +797,12 @@ function checkReminders(){
       if(now>=fireAt&&now<at.getTime()+10*60000&&!f[k]){markFired(k);notify((TYPES[a.type]||TYPES.appt)[0]+' '+a.title,'Today at '+a.time+(a.place?' · '+a.place:''));}
     });
   });
+  D.lists.forEach(l=>{
+    if(!listRemOn(l,td))return;
+    const at=listRemAt(l,td),k='list'+l.id+'|'+td;
+    if(now>=at&&now<at+6*36e5&&!f[k]){markFired(k);const b=listRemBody(l);if(b)notify((l.ico||'📋')+' '+l.name,b);}
+  });
+  autoCheck(f);
   const s=S();
   if(s.remOn&&nowTime()>=s.remTime&&!f['daily|'+td]){markFired('daily|'+td);const ap=apptsOn(td).length,tk=tasksDue(td).length+overdue().length;notify('Your day',ap+' appointment'+(ap===1?'':'s')+', '+tk+' task'+(tk===1?'':'s')+' to look at'+(D.entries.some(e=>e.date===td)?'':' · and your diary is waiting'));}
 }
@@ -898,11 +927,12 @@ const A={
  /* lists */
  'list-new'(){openSheet(listForm(null));},
  'list-edit'(el){const l=D.lists.find(x=>x.id===el.dataset.id);if(l)openSheet(listForm(l));},
- 'list-save'(el){const name=gv('f-name').trim();if(!name){banner('Name the list');return;}const o={name,ico:gv('f-ico').trim()||'📋'};
+ 'list-save'(el){const name=gv('f-name').trim();if(!name){banner('Name the list');return;}const o={name,ico:gv('f-ico').trim()||'📋',remRepeat:gv('f-lrep'),remDate:gv('f-ldate')||today(),remTime:gv('f-ltime')||'09:00'};
+  if(o.remRepeat&&'Notification' in window&&Notification.permission==='default')A['notif-ask']();
   if(el.dataset.id)Object.assign(D.lists.find(x=>x.id===el.dataset.id),o);else{o.id=uid();o.items=[];D.lists.push(o);view={s:'list',id:o.id};}
   save();closeSheet();render();},
  'list-del'(el){if(!confirm('Delete this list?'))return;D.lists=D.lists.filter(x=>x.id!==el.dataset.id);save();closeSheet();go('lists');},
- 'list-open'(el){go('list',{id:el.dataset.id});},
+ 'list-open'(el){closeSheet();go('list',{id:el.dataset.id});},
  'item-add'(){const l=D.lists.find(x=>x.id===view.id),i=$('#iq'),v=i.value.trim();if(!l||!v)return;l.items.push({id:uid(),t:v,done:false});save();render();const n=$('#iq');if(n)n.focus();},
  'item-tog'(el){const l=D.lists.find(x=>x.id===view.id),i=l&&l.items.find(x=>x.id===el.dataset.id);if(i){i.done=!i.done;save();render();}},
  'item-del'(el){const l=D.lists.find(x=>x.id===view.id);if(l){l.items=l.items.filter(x=>x.id!==el.dataset.id);save();render();}},
@@ -917,11 +947,28 @@ const A={
  'import'(){$('#s-file').click();},
  'erase'(){if(!confirm('Erase ALL diary data on this device? This cannot be undone.'))return;if(!confirm('Really erase everything?'))return;try{localStorage.removeItem(KEY);localStorage.removeItem(DRAFT);}catch(e){}D={settings:{inst:'',owner:'',remOn:false,remTime:'20:00',pin:''},entries:[],appts:[],todos:[],leave:[],tx:[],budget:0,lists:[],goals:[],inc:[]};go('dash');}
 };
+function autoItems(ds){
+  const o=[],add=(k,title,body)=>o.push({k:k+'|'+ds,title,body});
+  D.todos.filter(t=>!t.done&&t.due===ds).forEach(t=>add('task'+t.id,'Task due today',t.title));
+  D.todos.filter(t=>!t.done&&t.due===addDays(ds,1)).forEach(t=>add('tmr'+t.id,'Task due tomorrow',t.title));
+  apptsOn(ds).filter(a=>!a.time).forEach(a=>add('day'+a.id,'Today',a.title));
+  D.leave.filter(r=>r.status!=='declined'&&r.from===addDays(ds,1)).forEach(r=>add('leave'+r.id,'Leave starts tomorrow',r.from+' to '+r.to));
+  D.goals.filter(g=>!g.done&&goalPct(g)<100&&g.target).forEach(g=>[[7,'in 7 days'],[1,'tomorrow'],[0,'today']].forEach(([n,w])=>{if(g.target===addDays(ds,n))add('goal'+g.id+n,'Goal due '+w,g.title);}));
+  return o;
+}
+const autoAt=ds=>{const d=parse(ds);d.setHours(8,0,0,0);return d.getTime();};
+function autoCheck(f){
+  const td=today();if(Date.now()>=autoAt(td))autoItems(td).forEach(i=>{if(!f[i.k]){markFired(i.k);notify(i.title,i.body);}});
+  const m=td.slice(0,7),r=D.budget>0?monthSums(m).exp/D.budget:0,lv=r>1?'over':r>=.8?'near':'';
+  if(lv&&localStorage.getItem('md-bud')!==m+lv){localStorage.setItem('md-bud',m+lv);notify('Budget',lv==='over'?'You have overspent this month':'You have used 80% or more of your budget');}
+}
 function pushItems(){
   const now=Date.now(),out=[],c=S();
   for(let n=0;n<=30;n++){const ds=addDays(today(),n);
+    autoItems(ds).forEach(i=>out.push({...i,at:autoAt(ds)}));
     apptsOn(ds).forEach(a=>{if(a.remind===''||a.remind==null||!a.time)return;const d=parse(ds),[h,m]=a.time.split(':').map(Number);d.setHours(h,m,0,0);
       out.push({k:a.id+'|'+ds,at:d.getTime()-Number(a.remind)*60000,title:a.title,body:ds+' at '+a.time+(a.place?' · '+a.place:'')});});
+    D.lists.forEach(l=>{if(!listRemOn(l,ds))return;const b=listRemBody(l);if(b)out.push({k:'list'+l.id+'|'+ds,at:listRemAt(l,ds),title:(l.ico||'📋')+' '+l.name,body:b});});
     if(c.remOn&&c.remTime){const d=parse(ds),[h,m]=c.remTime.split(':').map(Number);d.setHours(h,m,0,0);
       const x=apptsOn(ds).length,y=tasksDue(ds).length;out.push({k:'daily|'+ds,at:d.getTime(),title:'Your day',body:x+' appointment(s), '+y+' task(s) due'});}
   }
@@ -946,7 +993,7 @@ Object.assign(A,{
  dial(){document.body.classList.toggle('dl');},
  'd-in'(){A['tx-new']();document.querySelector('#f-type2 [data-k="in"]').click();},'d-out'(){A['tx-new']();},
  'tx-f'(el){view.tf=el.dataset.k;render();},
- notes(){const t=today(),r=apptsOn(t).map(a=>apptRow(a,t)).join('')+overdue().concat(tasksDue(t)).map(x=>taskRow(x)).join('');openSheet('<h2>Notifications</h2>'+(r||'<p>Nothing due today.</p>'));},
+ notes(){const t=today(),r=apptsOn(t).map(a=>apptRow(a,t)).join('')+overdue().concat(tasksDue(t)).map(x=>taskRow(x)).join('');const lr=D.lists.filter(l=>listRemOn(l,t)&&listRemBody(l)).map(l=>`<button class="row" data-a="list-open" data-id="${l.id}"><span class="ci">${l.ico||'📋'}</span><span class="mn"><b>${esc(l.name)}</b><small>${esc(listRemBody(l))} · ${l.remTime}</small></span></button>`).join('');openSheet('<h2>Notifications</h2>'+((r+lr)||'<p>Nothing due today.</p>'));},
  find(){openSheet('<h2>Search</h2><input id="gq" placeholder="Transactions, tasks, notes" aria-label="Search"><div id="gr"></div>');$('#gq').focus();}
 });
 document.addEventListener('click',e=>{if(!e.target.closest('#fab'))document.body.classList.remove('dl');},true);
